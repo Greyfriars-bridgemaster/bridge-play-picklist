@@ -181,6 +181,21 @@ button.card:hover { transform: translateY(-3px); }
   #setSel { flex: 1 1 auto; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+
+/* Hint: the best card or cards for the player to play next. Two looks: gold glow (in use) and green ring (.look-ring). */
+.card.best { z-index: 2; border-color: var(--gold); transform: translateY(-4px);
+  box-shadow: 0 0 0 3px var(--gold), 0 0 16px 3px color-mix(in srgb, var(--gold) 75%, transparent); }
+.look-ring .card.best { transform: none; border-color: var(--green);
+  background: color-mix(in srgb, var(--ok) 22%, var(--card)); box-shadow: 0 0 0 3px var(--green); }
+.costly { color: var(--red); font-weight: 700; }
+/* A card that cost a trick: red shading in the middle of the table and in the tricks-played list. */
+.tc.lost { background: color-mix(in srgb, var(--red) 20%, var(--card)); border: 2px solid var(--red); box-shadow: 0 0 0 3px color-mix(in srgb, var(--red) 35%, transparent); }
+.tc.lost.win { box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px color-mix(in srgb, var(--red) 45%, transparent); }
+.log .p.lost b { background: color-mix(in srgb, var(--red) 16%, transparent); outline: 2px solid var(--red); border-radius: 5px; padding: 1px 5px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+#hintBtn[aria-pressed="true"] { background: var(--green); color: var(--green-ink); border-color: var(--green); }
+@media (prefers-reduced-motion: reduce) { .card.best { transform: none; } }
+
 </style>
 </head>
 <body>
@@ -207,6 +222,7 @@ button.card:hover { transform: translateY(-3px); }
     <div class="msg" id="msg"></div>
     <div class="counts" id="counts"></div>
     <div class="actions">
+      <button class="btn" id="hintBtn" type="button">Hint</button>
       <button class="btn" id="undoCard" type="button">Undo card</button>
       <button class="btn" id="undoTrick" type="button">Undo trick</button>
       <button class="btn" id="restart" type="button">Restart board</button>
@@ -392,7 +408,7 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
   function cardHTML(c, seat, tag, extra) {
     var s = c.charAt(0), r = c.charAt(1);
     var attrs = ' class="card' + (isRed(s) ? ' red' : '') + (extra || '') + '" data-card="' + c + '"' + (seat ? ' data-seat="' + seat + '"' : '');
-    var label = rankLabel(r) + ' of ' + PL[s];
+    var label = rankLabel(r) + ' of ' + PL[s] + (/ best/.test(extra || '') ? ', hint: a best card' : '') + (/ lost/.test(extra || '') ? ', this card cost a trick' : '');
     /* In a hand the suit is shown once at the start of the row, so the card shows the rank only. */
     if (tag === 'button') return '<button type="button"' + attrs + ' aria-label="' + label + '"><span class="r">' + rankLabel(r) + '</span></button>';
     return '<div' + attrs + ' aria-label="' + label + '"><span class="r">' + rankLabel(r) + '</span><span class="su">' + SYM[s] + '</span></div>';
@@ -447,11 +463,12 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
     var d = S.deal ? derive() : null, t = $('table');
     if (!d) { t.innerHTML = ''; return; }
     var dec = S.started ? S.contract.declarer : null;
+    var best = hintBest();
     var html = SEATS.map(function (seat) {
       var rows = SUITS.map(function (su) {
         var cs = d.rem[seat].filter(function (c) { return c.charAt(0) === su; });
         return '<div class="row"><span class="sl' + (isRed(su) ? ' red' : '') + '" aria-hidden="true">' + SYM[su] + '</span>' +
-          (cs.length ? cs.map(function (c) { return cardHTML(c, seat, 'button'); }).join('') : '<span class="void">–</span>') + '</div>';
+          (cs.length ? cs.map(function (c) { return cardHTML(c, seat, 'button', best && seat === d.turn && best.set[c] ? ' best' : ''); }).join('') : '<span class="void">–</span>') + '</div>';
       }).join('');
       var role = '';
       if (dec === seat) role = '<span class="role decl">Declarer</span>';
@@ -463,17 +480,20 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
     if (S.showTrick && d.cur.length === 0 && d.tricks.length) { var lt = d.tricks[d.tricks.length - 1]; shown = lt.plays; winSeat = lt.winner; }
     var slots = SEATS.map(function (seat) {
       var p = shown.filter(function (x) { return x.seat === seat; })[0];
-      return p ? '<div class="slot p' + seat + '" style="border-style:solid;border-color:transparent">' + cardHTML(p.card, null, 'div', ' tc' + (winSeat === seat ? ' win' : '')) + '</div>'
+      return p ? '<div class="slot p' + seat + '" style="border-style:solid;border-color:transparent">' + cardHTML(p.card, null, 'div', ' tc' + (winSeat === seat ? ' win' : '') + (lostAt(playIndex(p.card)) ? ' lost' : '')) + '</div>'
                : '<div class="slot p' + seat + '">' + seat + '</div>';
     }).join('');
-    t.className = 'table' + (S.started && S.plays.length < 52 ? ' live' : '');
+    t.className = 'table' + (S.started && S.plays.length < 52 ? ' live' : '') + (HINT.look === 'ring' ? ' look-ring' : '');
     t.innerHTML = html + '<div class="trick" id="trick" title="Click to clear the trick">' + slots + '</div>';
   }
   function renderStatus() {
     var d = S.deal ? derive() : { tricks: [], cur: [], ns: 0, ew: 0, turn: null };
     var st = $('status');
     st.className = 'status' + (S.kind === 'warn' ? ' warn' : '');
-    $('msg').textContent = S.msg || prompt(d);
+    var fb = FEED.on && FEED.text && FEED.sig === playSig() ? FEED.text : '';
+    if (S.msg) $('msg').textContent = S.msg;
+    else $('msg').innerHTML = (fb ? '<span class="costly">' + esc(fb) + '</span> ' : '') + esc(prompt(d) + (S.deal ? hintText(d) : ''));
+    renderHintBtn();
     var c = S.contract, ds = 0;
     if (S.started) ds = d.tricks.filter(function (t) { return t.winner === c.declarer || t.winner === partner(c.declarer); }).length;
     $('counts').innerHTML = '<span class="count">N/S <span class="badge">' + d.ns + '</span></span><span class="count">E/W <span class="badge">' + d.ew + '</span></span>' +
@@ -492,9 +512,10 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
   function renderLog() {
     var d = S.deal ? derive() : { tricks: [] }, ol = $('logList');
     ol.innerHTML = d.tricks.map(function (t, i) {
-      var cards = t.plays.map(function (p) {
-        var s = p.card.charAt(0);
-        return '<span class="p">' + p.seat + ' <b class="' + (isRed(s) ? 'red' : '') + '">' + SYM[s] + rankLabel(p.card.charAt(1)) + '</b></span>';
+      var cards = t.plays.map(function (p, j) {
+        var s = p.card.charAt(0), lost = lostAt(i * 4 + j);
+        return '<span class="p' + (lost ? ' lost' : '') + '"' + (lost ? ' title="This card cost a trick"' : '') + '>' + p.seat + ' <b class="' + (isRed(s) ? 'red' : '') + '">' + SYM[s] + rankLabel(p.card.charAt(1)) + '</b>' +
+          (lost ? '<span class="vh"> (cost ' + (lost === 1 ? 'a trick' : lost + ' tricks') + ')</span>' : '') + '</span>';
       }).join('');
       var us = S.started && (t.winner === S.contract.declarer || t.winner === partner(S.contract.declarer));
       return '<li><span class="n">' + (i + 1) + '</span>' + cards + '<span class="w' + (us ? ' us' : '') + '">' + t.winner + ' wins</span>' +
@@ -502,7 +523,178 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
     }).join('');
     $('log').hidden = d.tricks.length === 0;
   }
-  function render() { renderBoardBar(); renderSetup(); renderTable(); renderStatus(); renderLog(); }
+  function render() {
+    renderBoardBar(); renderSetup(); renderTable(); renderStatus(); renderLog();
+    if (HINT.stay && HINT.on) askHint();      /* hints switched on: keep them up to date after every card */
+  }
+
+  /* ---------------------------------------------------------- hints: the best card(s) for the player to play next
+     "Best" = most tricks for the side to play, assuming double-dummy play, worked out from the current position.
+     The solver (Bo Haglund's DDS, vendor/dds.js) runs in the student's browser: in the background if it can
+     (hint-worker.js), otherwise on the page itself. It starts downloading when Start play is pressed. */
+  var HINT = {
+    look: 'glow', count: true, stay: false,   /* look 'glow' or 'ring'; show the trick count; false = one press per card, true = stays on */
+    on: false,                                /* "stays on" mode: switched on or off */
+    key: '', scores: null,                    /* the hint worked out, and the position it belongs to */
+    want: '', busy: false, err: '', ms: null
+  };
+  var Solver = (function () {
+    var worker = null, mainSolve = null, ready = null, calls = {}, next = 1;
+    function loadMain() {
+      return Promise.all([import('./vendor/dds.js'), import('./hint-solve.js')])
+        .then(function (m) { return m[0].default().then(m[1].makeSolver); })
+        .then(function (s) { mainSolve = s; });
+    }
+    function start() {
+      if (ready) return ready;
+      ready = new Promise(function (resolve, reject) {
+        var settled = false;
+        function fallback() {
+          if (settled) return; settled = true;
+          if (worker) { worker.terminate(); worker = null; }
+          loadMain().then(resolve, reject);
+        }
+        try { worker = new Worker('hint-worker.js', { type: 'module' }); } catch (e) { fallback(); return; }
+        worker.onmessage = function (e) {
+          var d = e.data;
+          if (d.loaded) { settled = true; resolve(); return; }
+          if (d.failed) { fallback(); return; }
+          var cb = calls[d.id]; if (cb) { delete calls[d.id]; cb(d); }
+        };
+        worker.onerror = function (e) {
+          if (e && e.preventDefault) e.preventDefault();
+          if (!settled) { fallback(); return; }
+          Object.keys(calls).forEach(function (k) { var cb = calls[k]; delete calls[k]; cb({ error: 'the solver stopped unexpectedly' }); });
+        };
+      });
+      ready.catch(function () { ready = null; });   /* let the next press try again */
+      return ready;
+    }
+    function solve(pos) {
+      return start().then(function () {
+        if (mainSolve) {
+          return new Promise(function (resolve) {   /* short pause so "Working out…" shows before the page is busy */
+            setTimeout(function () { var t = performance.now(), s = mainSolve(pos); resolve({ scores: s, ms: performance.now() - t }); }, 30);
+          });
+        }
+        return new Promise(function (resolve, reject) {
+          var id = next++;
+          calls[id] = function (d) { if (d.error) reject(new Error(d.error)); else resolve(d); };
+          worker.postMessage({ id: id, pos: pos });
+        });
+      });
+    }
+    function where() { return mainSolve ? 'on the page' : worker ? 'in the background' : 'not loaded yet'; }
+    /* Start downloading the solver quietly when play begins, so the first Hint is quick. */
+    function warm() { start().catch(function () { /* tried again when Hint is pressed */ }); }
+    return { solve: solve, where: where, warm: warm };
+  })();
+  function hintKey() {
+    if (!S.deal || !S.started || S.plays.length >= 52) return '';
+    var c = S.contract;
+    return S.setKey + '|' + S.bi + '|' + S.deal.N.join('') + '|' + c.level + c.strain + c.declarer + '|' + S.plays.map(function (p) { return p.card; }).join('');
+  }
+  function hintPosition(d) {
+    return {
+      trump: S.contract.strain,
+      first: d.cur.length ? d.cur[0].seat : d.turn,
+      trick: d.cur.map(function (p) { return p.card; }),
+      remain: 'N:' + SEATS.map(function (seat) {
+        return SUITS.map(function (su) {
+          return d.rem[seat].filter(function (c) { return c.charAt(0) === su; }).map(function (c) { return c.charAt(1); }).join('');
+        }).join('.');
+      }).join(' ')
+    };
+  }
+  function askHint() {
+    var key = hintKey();
+    if (!key || HINT.key === key || HINT.want === key) return;
+    HINT.want = key; HINT.busy = true; HINT.err = ''; renderStatus();
+    Solver.solve(hintPosition(derive())).then(function (r) {
+      if (HINT.want !== key) return;               /* a newer request has taken over */
+      HINT.want = ''; HINT.busy = false; HINT.ms = r.ms;
+      if (hintKey() === key) { HINT.key = key; HINT.scores = r.scores; }
+      render();
+    }, function (err) {
+      if (HINT.want !== key) return;
+      HINT.want = ''; HINT.busy = false;
+      HINT.err = 'Sorry, the hint could not be worked out (' + (err && err.message || 'unknown problem') + ').'; HINT.errKey = key;
+      renderStatus();
+    });
+  }
+  /* The hint for the position on the table, or null. */
+  function hintBest() {
+    if (!HINT.scores || HINT.key !== hintKey()) return null;
+    var cards = Object.keys(HINT.scores), top = -1, set = {}, list = [];
+    cards.forEach(function (c) { if (HINT.scores[c] > top) top = HINT.scores[c]; });
+    cards.forEach(function (c) { if (HINT.scores[c] === top) { set[c] = 1; list.push(c); } });
+    list.sort(function (a, b) { return SUITS.indexOf(a.charAt(0)) - SUITS.indexOf(b.charAt(0)) || rv(b.charAt(1)) - rv(a.charAt(1)); });
+    return { set: set, list: list, top: top, all: list.length === cards.length };
+  }
+  function hintText(d) {
+    if (HINT.err && HINT.errKey === hintKey()) return ' ' + HINT.err;
+    if (HINT.busy) return ' Working out the best card…';
+    var b = hintBest(); if (!b) return '';
+    var who = NAME[d.turn];
+    var t = b.all ? ' Hint: any card ' + who + ' can play is equally good.'
+      : ' Hint: ' + (b.list.length <= 4 ? b.list.map(function (c) { return SYM[c.charAt(0)] + rankLabel(c.charAt(1)); }).join(', ').replace(/, ([^,]*)$/, ' or $1') : 'any highlighted card') + '.';
+    if (HINT.count) {
+      var c = S.contract, side = [c.declarer, partner(c.declarer)];
+      var won = d.tricks.filter(function (x) { return side.indexOf(x.winner) >= 0; }).length, left = 13 - d.tricks.length;
+      var total = won + (side.indexOf(d.turn) >= 0 ? b.top : left - b.top);
+      t += ' Best play from here: declarer’s side ' + total + ' trick' + (total === 1 ? '' : 's') + ' (needs ' + (c.level + 6) + ').';
+    }
+    return t;
+  }
+  /* ---------------------------------------------------------- "that card cost a trick"
+     After every card, compare it with the best cards for that position (double dummy). If it gave away a trick,
+     say so in the message line until the next card is played. Uses the hint already worked out when there is one. */
+  var FEED = { on: true, sig: '', text: '', marks: {} };   /* on: card warnings switched on; marks: tricks lost by each costly card, by position */
+  function playSig(n) {
+    var c = S.contract, ps = S.plays.slice(0, n == null ? S.plays.length : n);
+    return S.setKey + '|' + S.bi + '|' + (S.deal ? S.deal.N.join('') : '') + '|' + c.level + c.strain + c.declarer + '|' + ps.map(function (p) { return p.card; }).join('');
+  }
+  /* Tricks lost by the card played as card number i (counting from 0), or 0. */
+  function lostAt(i) { return FEED.on ? (FEED.marks[playSig(i + 1)] || 0) : 0; }
+  function playIndex(card) { for (var i = 0; i < S.plays.length; i++) if (S.plays[i].card === card) return i; return -1; }
+  function cardName(c) { return SYM[c.charAt(0)] + rankLabel(c.charAt(1)); }
+  function feedBefore() {
+    if (!FEED.on) return null;
+    var key = hintKey(); if (!key) return null;
+    return { pos: hintPosition(derive()), scores: HINT.key === key ? HINT.scores : null };
+  }
+  function feedCheck(before, seat, card) {
+    if (!before) return;
+    var sig = playSig();
+    var got = before.scores ? Promise.resolve({ scores: before.scores }) : Solver.solve(before.pos);
+    got.then(function (r) {
+      if (playSig() !== sig) return;               /* another card has been played since: too late to comment */
+      var sc = r.scores, top = -1;
+      Object.keys(sc).forEach(function (c) { if (sc[c] > top) top = sc[c]; });
+      var lost = top - sc[card];
+      if (!(lost > 0)) return;
+      var best = Object.keys(sc).filter(function (c) { return sc[c] === top; })
+        .sort(function (a, b) { return SUITS.indexOf(a.charAt(0)) - SUITS.indexOf(b.charAt(0)) || rv(b.charAt(1)) - rv(a.charAt(1)); });
+      FEED.sig = sig; FEED.marks[sig] = lost;
+      FEED.text = NAME[seat] + '’s ' + cardName(card) + ' cost ' + (seat === 'N' || seat === 'S' ? 'N/S' : 'E/W') + ' ' +
+        (lost === 1 ? 'a trick' : lost + ' tricks') + '.' +
+        (best.length <= 3 ? ' Best: ' + best.map(cardName).join(', ').replace(/, ([^,]*)$/, ' or $1') + '.' : '');
+      renderTable(); renderStatus(); renderLog();
+    }, function () { /* no comment if the solver could not run */ });
+  }
+
+  function renderHintBtn() {
+    var hb = $('hintBtn');
+    if (HINT.stay) {
+      hb.textContent = HINT.on ? 'Hints on' : 'Hints off';
+      hb.setAttribute('aria-pressed', HINT.on ? 'true' : 'false');
+      hb.disabled = !S.deal;
+    } else {
+      hb.textContent = 'Hint';
+      hb.removeAttribute('aria-pressed');
+      hb.disabled = !hintKey() || HINT.busy;
+    }
+  }
 
   /* ---------------------------------------------------------- actions */
   function clearTimer() { if (S.timer) { clearTimeout(S.timer); S.timer = null; } }
@@ -566,6 +758,7 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
     }
     var from = el.getBoundingClientRect();
     clearTimer(); S.showTrick = false; S.msg = ''; S.kind = ''; S.msgTok++;
+    var before = feedBefore();
     S.plays.push({ seat: seat, card: card });
     if (S.plays.length % 4 === 0) {
       S.showTrick = true;
@@ -580,6 +773,7 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
       var to = ne.getBoundingClientRect();
       ne.animate([{ transform: 'translate(' + (from.left - to.left) + 'px,' + (from.top - to.top) + 'px)' }, { transform: 'translate(0,0)' }], { duration: 420, easing: 'cubic-bezier(.2,.7,.2,1)' });
     }
+    feedCheck(before, seat, card);
   }
   function truncate(n) { clearTimer(); S.plays = S.plays.slice(0, Math.max(0, n)); S.showTrick = false; S.msg = ''; S.kind = ''; S.msgTok++; render(); }
 
@@ -595,13 +789,18 @@ if (location.protocol === 'file:') document.write('<script src="../boards/previe
     if (grp === 'segLevel') S.contract.level = +v;
     else if (grp === 'segStrain') S.contract.strain = v;
     else if (grp === 'segDecl') S.contract.declarer = v;
-    else if (b.id === 'start') { S.started = true; S.plays = []; S.showTrick = false; S.msg = ''; S.kind = ''; render(); return; }
+    else if (b.id === 'start') { S.started = true; S.plays = []; S.showTrick = false; S.msg = ''; S.kind = ''; render(); Solver.warm(); return; }
     else if (b.id === 'change') {
       if (S.plays.length && !S.confirmChange) { S.confirmChange = true; render(); setTimeout(function () { S.confirmChange = false; renderSetup(); }, 4000); return; }
       clearTimer(); S.started = false; S.plays = []; S.showTrick = false; S.confirmChange = false; render(); return;
     } else return;
     render();
   });
+  $('hintBtn').addEventListener('click', function () {
+    if (HINT.stay) { HINT.on = !HINT.on; render(); return; }
+    askHint();
+  });
+
   $('undoCard').addEventListener('click', function () { truncate(S.plays.length - 1); });
   $('undoTrick').addEventListener('click', function () {
     var n = S.plays.length; truncate(n % 4 !== 0 ? n - (n % 4) : n - 4);
