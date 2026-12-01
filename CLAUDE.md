@@ -1,12 +1,18 @@
 # Handover notes for Claude (and any other maintainer)
 
+> **Branch `hint-button`: work in progress (last updated 1 December 2026).** Do not merge until Nigel says so.
+> - **Done:** Hint button on Play the Hand (`play/index.html`). It highlights the best card or cards for the player to play next, double dummy, worked out in the student's browser by Bo Haglund's DDS (`play/vendor/dds.js`, npm `bridge-dds` 1.4.0, Apache-2.0) running in a background worker (`play/hint-worker.js`, `play/hint-solve.js`). Card warnings: a card that costs its side a trick is named in red in the message line, shaded red in the middle of the table and boxed in red in Tricks played. Settings in use (constants in `HINT` and `FEED` in `play/index.html`): gold glow, trick count shown, one press per card, warnings on.
+> - **Checked:** solver against an independent brute-force solver on 400 positions; hints on the page end to end; in Chrome at desktop and phone widths, light and dark. Proved first as a private prototype (Stage A). Not yet checked on a real phone, on Safari/iPhone or on the Cloudflare preview.
+> - **Next:** check the branch preview (probably https://hint-button.bridge-play-picklist.pages.dev; it shares the test site's `-test` stores, so no admin uploads there); Nigel's remaining choices (look, trick count, one press or stays on, student switch for warnings, the tall bottom bar on phones); then one pull request `hint-button` into `test`, check, `test` into `main`, delete the branch.
+> - Remove this note before merging.
+
 Student website for the Greyfriars Bridge School, run by Nigel (bridge teacher, committee member of Greyfriars Bridge Club). Live at https://greyfriars-bridge.org.uk (also www. and bridge-play-picklist.pages.dev). This file is for whoever takes over the technical side. It holds no secrets: the repo is public.
 
 Read `README.md` (setup, folders, API) and `ADMIN-GUIDE.md` (what the maintainer uploads and the accepted formats) first. This file covers what the code cannot tell you.
 
 ## How it is built and hosted
 - Plain static HTML/CSS/JS, no build step, no framework. Server side is Cloudflare Pages Functions in `functions/` (ES modules).
-- Cloudflare Pages project: `bridge-play-picklist`. GitHub repo: `Greyfriars-bridgemaster/bridge-play-picklist` (public). **Every commit to `main` deploys automatically.** There is no staging site.
+- Cloudflare Pages project: `bridge-play-picklist`. GitHub repo: `Greyfriars-bridgemaster/bridge-play-picklist` (public). **Every commit to `main` deploys automatically.** The test site, https://test.bridge-play-picklist.pages.dev (admin at /admin/, its own test password), is built from the `test` branch and uses separate `-test` KV stores; changes are tried there, then merged into `main` with a pull request. If branch previews are switched on in Cloudflare (Settings, Builds, Branch deployments), other branches get addresses of the same form.
 - Do not touch the older live site: Pages project `greyfriars-bridge` (greyfriars-bridge.pages.dev), repo `bridge-play`. It is separate and must stay as it is.
 - Storage is Cloudflare KV, bound to the project under these exact variable names: `BOARDS`, `LESSONS`, `INFOGRAPHICS`, `SCHEDULES`. The secret `ADMIN_PASSWORD` is set in Cloudflare (Settings, Variables and secrets). Bindings and variables only take effect after a new deployment.
 - Admin calls use `Authorization: Bearer <password>`, checked in `functions/api/admin/_middleware.js`.
